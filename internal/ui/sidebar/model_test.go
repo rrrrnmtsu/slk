@@ -780,3 +780,43 @@ func TestView_MutedChannelNoDot(t *testing.T) {
 		t.Errorf("muted channel should not show a dot. Output:\n%s", out)
 	}
 }
+
+func TestSidebarRefreshTracksConversationAcrossReorderAndRemoval(t *testing.T) {
+	alice := ChannelItem{ID: "D1", Name: "alice", Type: "dm"}
+	bob := ChannelItem{ID: "D2", Name: "bob", Type: "dm"}
+	m := New([]ChannelItem{alice, bob})
+	m.SelectByID("D2")
+	m.SetItems([]ChannelItem{bob, alice})
+	if got := m.SelectedID(); got != "D2" {
+		t.Fatalf("refresh selected %q, want D2", got)
+	}
+	m.SetItems([]ChannelItem{alice})
+	if !m.IsThreadsSelected() {
+		t.Fatalf("removed DM selected a different conversation: %q", m.SelectedID())
+	}
+}
+
+func TestSidebarRefreshTracksConversationAcrossOrderChange(t *testing.T) {
+	m := New([]ChannelItem{
+		{ID: "D1", Name: "alice", Type: "dm"},
+		{ID: "D2", Name: "bob", Type: "dm"},
+	})
+	m.SelectByID("D1")
+	m.UpsertItem(ChannelItem{ID: "D2", Name: "bob", Type: "dm", ChannelOrder: 1})
+	if got := m.SelectedID(); got != "D1" {
+		t.Fatalf("re-sorting selected %q, want D1", got)
+	}
+}
+
+func TestSidebarResizePreservesSelection(t *testing.T) {
+	m := New([]ChannelItem{{ID: "D1", Name: "alice", Type: "dm"}})
+	m.SelectByID("D1")
+	for _, size := range [][2]int{{-1, 20}, {3, 0}, {0, 0}} {
+		if got := m.View(size[0], size[1]); got != "" {
+			t.Fatalf("empty viewport %v returned %q", size, got)
+		}
+	}
+	if !strings.Contains(m.View(10, 30), "alice") || m.SelectedID() != "D1" {
+		t.Fatal("selection was lost after restoring the viewport")
+	}
+}

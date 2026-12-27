@@ -180,6 +180,7 @@ type navItem struct {
 	kind   navKind
 	header string // section name when kind == navHeader
 	fi     int    // index into m.filtered when kind == navChannel
+	id     string // channel ID when nav was built, stable across filter rebuilds
 }
 
 type Model struct {
@@ -1023,10 +1024,9 @@ func (m *Model) currentCursorKey() (cursorKey, bool) {
 	case navHeader:
 		return cursorKey{kind: navHeader, header: n.header}, true
 	case navChannel:
-		if n.fi < 0 || n.fi >= len(m.filtered) {
-			return cursorKey{}, false
-		}
-		return cursorKey{kind: navChannel, id: m.items[m.filtered[n.fi]].ID}, true
+		// SetItems and rebuildFilter can already have replaced both slices.
+		// Looking up the old position there would silently select another DM.
+		return cursorKey{kind: navChannel, id: n.id}, true
 	}
 	return cursorKey{}, false
 }
@@ -1053,7 +1053,7 @@ func (m *Model) rebuildNav() {
 			continue
 		}
 		for _, fi := range bucket[name] {
-			nav = append(nav, navItem{kind: navChannel, fi: fi})
+			nav = append(nav, navItem{kind: navChannel, fi: fi, id: m.items[m.filtered[fi]].ID})
 		}
 	}
 	m.nav = nav
@@ -1080,11 +1080,9 @@ func (m *Model) rebuildNavPreserveCursor() {
 		case key.kind == navHeader && n.kind == navHeader && n.header == key.header:
 			m.cursor = i
 			return
-		case key.kind == navChannel && n.kind == navChannel:
-			if n.fi >= 0 && n.fi < len(m.filtered) && m.items[m.filtered[n.fi]].ID == key.id {
-				m.cursor = i
-				return
-			}
+		case key.kind == navChannel && n.kind == navChannel && n.id == key.id:
+			m.cursor = i
+			return
 		}
 	}
 	// Previous target gone (e.g. the channel was filtered out, or its
@@ -1565,6 +1563,10 @@ func (m *Model) renderSectionHeaderLabel(name, cursor string, dotStyle lipgloss.
 }
 
 func (m *Model) View(height, width int) string {
+	// The parent layout can exhaust either dimension during a resize.
+	if height <= 0 || width <= 0 {
+		return ""
+	}
 	// Note: we no longer early-return on len(m.items)==0. The synthetic
 	// Threads row is globally present (even on an empty workspace), so we
 	// always go through buildCache, which handles the empty-items case by
